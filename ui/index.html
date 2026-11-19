@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>代理池</title>
+<style>
+  :root { color-scheme: light dark; --accent: #0f766e; }
+  @media (prefers-color-scheme: dark) { :root { --accent: #2dd4bf; } }
+  html[data-theme="dark"] { color-scheme: dark; --accent: #2dd4bf; }
+  html[data-theme="light"] { color-scheme: light; --accent: #0f766e; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 18px 20px 48px; background: Canvas; color: CanvasText;
+    font: 13px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", sans-serif;
+  }
+  h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .muted { color: GrayText; }
+  .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 99px; border: 1px solid color-mix(in srgb, CanvasText 18%, transparent); color: GrayText; }
+  .badge.on { color: #fff; background: var(--accent); border-color: transparent; }
+  .card { border: 1px solid color-mix(in srgb, CanvasText 14%, transparent); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, CanvasText 12%, transparent); font-weight: 400; vertical-align: middle; }
+  th { color: GrayText; font-size: 11px; }
+  tr:last-child td { border-bottom: 0; }
+  td.mono { font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+  button { font: inherit; padding: 4px 12px; border-radius: 7px; cursor: pointer; border: 1px solid color-mix(in srgb, CanvasText 18%, transparent); background: transparent; color: inherit; }
+  button.primary { background: var(--accent); border-color: transparent; color: #fff; }
+  button.danger { color: #dc2626; border-color: color-mix(in srgb, #dc2626 45%, transparent); }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type=text] { font: inherit; padding: 5px 8px; border-radius: 7px; border: 1px solid color-mix(in srgb, CanvasText 18%, transparent); background: color-mix(in srgb, Canvas 98%, CanvasText); color: inherit; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 160px; }
+  .ok { color: var(--accent); }
+  .bad { color: #dc2626; }
+  .warn { color: #b45309; }
+  .pill { display: inline-block; padding: 0 7px; border-radius: 99px; font-size: 11px; border: 1px solid currentColor; }
+  #msg { min-height: 18px; font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <h1>代理池</h1>
+    <span class="badge" id="b-total">— 个出口</span>
+    <span class="badge on" id="b-alive">— 可用</span>
+    <span class="badge" id="b-custom">— 自定义</span>
+    <span class="grow"></span>
+    <button id="sync" title="从 Clash 的 Merge.yaml 重新发现 listener users">重新发现</button>
+    <button class="primary" id="test" title="用每个出口访问 api.ipify.org，记录真实 IP 与延迟">全部测速</button>
+  </div>
+  <div class="muted" id="meta" style="margin-bottom:8px"></div>
+  <div id="msg"></div>
+
+  <div class="card">
+    <div class="row">
+      <input type="text" id="name" placeholder="名称，如 hk-1" style="width:160px">
+      <input type="text" id="proxy" class="grow" placeholder="http://user:pass@host:port 或 socks5://user:pass@host:port">
+      <button id="add">添加</button>
+    </div>
+    <div class="muted" style="margin-top:6px">Clash 节点默认已在池中；这里加的是额外的直连代理。ss/vmess 节点请改 Clash 的 Merge.yaml 后点「重新发现」。</div>
+  </div>
+
+  <div class="card" style="padding:0; overflow:hidden">
+    <table>
+      <thead><tr><th style="width:22px"></th><th>名称</th><th>出口 IP</th><th>延迟</th><th>代理</th><th style="width:120px"></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+<script>
+const TOKEN = "__POOL_TOKEN__"
+const qs = new URLSearchParams(location.search)
+if (qs.get("theme")) document.documentElement.dataset.theme = qs.get("theme")
+
+const $ = (id) => document.getElementById(id)
+const setMsg = (t, cls = "") => { const m = $("msg"); m.textContent = t || ""; m.className = cls }
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n }
+const pretty = (s) => { try { return decodeURIComponent(s) } catch { return s } }
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "content-type": "application/json", "x-proxy-pool-token": TOKEN },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+  return res.json()
+}
+
+let timer = null
+async function refresh() {
+  try {
+    const s = await api("/api/state")
+    render(s)
+    if (s.testing && !timer) timer = setInterval(refresh, 1000)
+    if (!s.testing && timer) { clearInterval(timer); timer = null }
+  } catch (e) { setMsg("读取状态失败：" + e.message, "bad") }
+}
+
+function render(s) {
+  const sm = s.summary || {}
+  $("b-total").textContent = (sm.total ?? 0) + " 个出口"
+  $("b-alive").textContent = (sm.alive ?? 0) + " 可用"
+  $("b-custom").textContent = (sm.custom ?? 0) + " 自定义"
+  $("meta").textContent = `监听 ${sm.listen || "-"} · 更新 ${(sm.updatedAt || "-").replace("T", " ").slice(0, 19)} · ${sm.file || ""}`
+  if (s.testing) setMsg(`测速中… ${s.progress?.done || 0}/${s.progress?.total || 0}`)
+  else if (s.lastTest) setMsg(`上次测速：可用 ${s.lastTest.alive ?? "?"}/${s.lastTest.tested ?? "?"}（${(s.lastTest.at || "").replace("T"," ").slice(0,19)}）`, "ok")
+  else setMsg("")
+
+  const tbody = $("rows")
+  tbody.textContent = ""
+  for (const n of s.nodes || []) {
+    const tr = document.createElement("tr")
+    const tdOn = el("td")
+    const cb = document.createElement("input")
+    cb.type = "checkbox"; cb.checked = !!n.enabled
+    cb.onchange = async () => { await api("/api/toggle", { name: n.name, enabled: cb.checked }); refresh() }
+    tdOn.appendChild(cb)
+
+    const tdName = el("td")
+    tdName.appendChild(document.createTextNode(n.name))
+    if (n.custom) { tdName.appendChild(document.createTextNode(" ")); const p = el("span", "pill muted", "自定义"); tdName.appendChild(p) }
+
+    const tdIp = el("td", n.alive === true ? "mono ok" : n.alive === false ? "mono bad" : "mono muted", n.ip || (n.alive === false ? "不通" : "-"))
+    const tdLat = el("td", "muted", n.latencyMs ? n.latencyMs + "ms" : "-")
+    const tdProxy = el("td", "mono muted", pretty(n.proxy))
+    const tdOps = el("td")
+    const del = el("button", "danger", "删除")
+    del.onclick = async () => { if (confirm("删除 " + n.name + " ?")) { await api("/api/rm", { name: n.name }); refresh() } }
+    tdOps.appendChild(del)
+    tr.append(tdOn, tdName, tdIp, tdLat, tdProxy, tdOps)
+    tbody.appendChild(tr)
+  }
+  if (!(s.nodes || []).length) {
+    const tr = document.createElement("tr")
+    const td = el("td", "muted", "池子是空的：点「重新发现」从 Clash 读，或在上方添加代理。")
+    td.colSpan = 6
+    tr.appendChild(td); tbody.appendChild(tr)
+  }
+}
+
+$("sync").onclick = async () => {
+  $("sync").disabled = true
+  try { const r = await api("/api/sync", {}); setMsg(r.ok ? `发现 ${r.synced} 个出口（自定义 ${r.custom}）` : "失败：" + (r.message || ""), r.ok ? "ok" : "bad"); refresh() }
+  finally { $("sync").disabled = false }
+}
+$("test").onclick = async () => {
+  const r = await api("/api/test", { all: true })
+  if (!r.started) setMsg(r.message || "正在测速中", "warn")
+  refresh()
+}
+$("add").onclick = async () => {
+  const name = $("name").value.trim(), proxy = $("proxy").value.trim()
+  if (!name || !proxy) return setMsg("名称和代理都要填", "bad")
+  const r = await api("/api/add", { name, proxy })
+  if (r.ok) { $("name").value = ""; $("proxy").value = ""; setMsg("已添加 " + name, "ok"); refresh() }
+  else setMsg(r.message || "添加失败", "bad")
+}
+$("proxy").addEventListener("keydown", (e) => { if (e.key === "Enter") $("add").click() })
+
+refresh()
+</script>
+</body>
+</html>

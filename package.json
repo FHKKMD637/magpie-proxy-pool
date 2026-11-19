@@ -1,0 +1,59 @@
+{
+  "name": "magpie-proxy-pool",
+  "version": "0.1.0",
+  "description": "magpie 插件「代理池」：把 Clash 的节点和自定义 http/socks 代理汇成可轮换的出口 IP 池，测速、增删、启停；零内核、零依赖。",
+  "type": "module",
+  "main": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "lib",
+    "page",
+    "ui",
+    "assets",
+    "cli.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "magpie": ">=0.1.1340"
+  },
+  "magpie": {
+    "icon": "assets/icon.svg",
+    "page": {
+      "title": "代理池",
+      "titles": {
+        "zh": "代理池",
+        "zh-TW": "代理池",
+        "en": "Proxy Pool"
+      },
+      "file": "page/index.html",
+      "icon": "assets/icon.svg",
+      "service": {
+        "port": 3492,
+        "option": "port"
+      },
+      "keepAlive": true
+    },
+    "options": {
+      "port": 3492
+    }
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FHKKMD637/magpie-proxy-pool.git"
+  },
+  "homepage": "https://github.com/FHKKMD637/magpie-proxy-pool#readme",
+  "bugs": {
+    "url": "https://github.com/FHKKMD637/magpie-proxy-pool/issues"
+  },
+  "keywords": [
+    "magpie",
+    "magpie-page",
+    "proxy",
+    "proxy-pool",
+    "clash",
+    "egress",
+    "ip-pool"
+  ]
+}
