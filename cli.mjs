@@ -25,8 +25,12 @@ const arg = (i) => process.argv[i]
 
 async function main() {
   if (cmd === "sync") {
-    const r = syncPool()
-    console.log(r.ok ? `发现 ${r.synced} 个出口（自定义 ${r.custom}）← ${r.path}` : "失败：" + r.message)
+    const r = await syncPool()
+    console.log(
+      r.ok
+        ? `发现 ${r.synced} 个出口（Clash ${r.clash} / Karing ${r.karing} / 自定义 ${r.custom}）← ${r.path || r.karingPath}`
+        : "失败：" + r.message,
+    )
     process.exit(r.ok ? 0 : 1)
   }
   if (cmd === "list") {
@@ -36,7 +40,8 @@ async function main() {
       const on = n.enabled ? "✓" : "·"
       const alive = n.alive === true ? "✓" : n.alive === false ? "✗" : "?"
       const proxy = n.proxy.replace(/:\/\/([^:@/]+):([^@/]+)@/, "://$1:***@")
-      console.log(`${on} ${alive} ${n.name.padEnd(14)} ${(n.ip || "-").padEnd(16)} ${String(n.latencyMs || 0).padStart(5)}ms  ${proxy}`)
+      const tag = n.source === "karing" ? "[Karing] " : n.custom ? "[自定义] " : "[Clash] "
+      console.log(`${on} ${alive} ${tag}${n.name.padEnd(14)} ${(n.ip || "-").padEnd(16)} ${String(n.latencyMs || 0).padStart(5)}ms  ${proxy}`)
     }
     return
   }
