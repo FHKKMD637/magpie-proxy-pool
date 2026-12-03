@@ -17,7 +17,7 @@ export default {
       const ports = [...new Set([Number.isFinite(wanted) && wanted > 0 ? wanted : DECLARED_PORT, DECLARED_PORT])]
       started = Promise.all(
         ports.map((port) =>
-          startServer(port).catch((error) => {
+          startServer(port, { canonical: port === DECLARED_PORT }).catch((error) => {
             console.error(`[proxy-pool] ${port} 启动失败:`, error?.message || error)
             return null
           }),
