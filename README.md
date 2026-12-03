@@ -65,16 +65,18 @@ http://127.0.0.1:3050/get_proxies
 → [{ "name": "美国-HY2-29", "type": "hysteria2", "latency": "184", "port": 53873 }, ...]
 ```
 
-每个节点在池里对应 `http://127.0.0.1:<port>`，和手动添加的 http/socks 代理完全一样参与测速和轮换。注意：
+每个节点在池里对应一个本地网关端口 `http://127.0.0.1:351xx`，和手动添加的 http/socks 代理完全一样参与测速和轮换。网关会先把域名用 DoH 解析成真实 IP，再送进 Karing 的集群端口：Karing 的集群规则排在自定义分流规则之后，如果直接送域名，会被前置 geosite 规则统一导向当前选中节点；换成 IP 目标后，集群规则才能把连接分到对应节点，TLS SNI 仍由客户端原样透传。注意：
 
 - Karing 必须在运行且已连接；关闭 Karing 或关闭代理集群后，这些出口会测速失败。
 - 集群端口每次 Karing 重载后可能变化，**节点有增减或重启过 Karing 后，点一次「重新发现」**。
-- 集群是 Karing 自己把节点暴露到本机回环地址，不会把节点密码写进 `proxy-pool.json`。
+- 网关以常驻 daemon 运行，控制端口 3493、出口端口从 35100 起，插件宿主重启不会中断；可用 `KARING_DAEMON_PORT` / `KARING_GATEWAY_PORT` 改端口，日志在 `~/.config/magpie/karing-gateway.log`。DoH 默认走 `1.1.1.1`，失败会试 `dns.google`。
+- 集群是 Karing 自己把节点暴露到本机回环地址，不会把节点密码写进 `proxy-pool.json`（只有本地网关端口和上游端口备注）。
 - 如果 Karing 设置了「代理集群认证 Secret」，而插件宿主读不到 Karing 的配置目录，可写 `~/.config/magpie/karing.json` 覆盖：
 
   ```json
   { "cluster_host": "127.0.0.1", "cluster_port": 3050, "cluster_secret": "你的-secret" }
   ```
+
 ## 数据
 
 `~/.config/magpie/proxy-pool.json`（权限 0600，含代理密码）：
