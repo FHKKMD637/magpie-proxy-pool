@@ -45,8 +45,9 @@
     <span class="badge" id="b-total">— 个出口</span>
     <span class="badge on" id="b-alive">— 可用</span>
     <span class="badge" id="b-custom">— 自定义</span>
+    <span class="badge" id="b-karing">— Karing</span>
     <span class="grow"></span>
-    <button id="sync" title="从 Clash 的 Merge.yaml 重新发现 listener users">重新发现</button>
+    <button id="sync" title="从 Clash 的 Merge.yaml 和 Karing 的代理集群重新发现出口">重新发现</button>
     <button class="primary" id="test" title="用每个出口访问 api.ipify.org，记录真实 IP 与延迟">全部测速</button>
   </div>
   <div class="muted" id="meta" style="margin-bottom:8px"></div>
@@ -58,7 +59,7 @@
       <input type="text" id="proxy" class="grow" placeholder="http://user:pass@host:port 或 socks5://user:pass@host:port">
       <button id="add">添加</button>
     </div>
-    <div class="muted" style="margin-top:6px">Clash 节点默认已在池中；这里加的是额外的直连代理。ss/vmess 节点请改 Clash 的 Merge.yaml 后点「重新发现」。</div>
+    <div class="muted" style="margin-top:6px">Clash 节点和 Karing 代理集群的节点会由「重新发现」自动加入；这里加的是额外的直连代理。Karing 需在「设置 → 网络共享」开启「Socks/Http 代理集群」。</div>
   </div>
 
   <div class="card" style="padding:0; overflow:hidden">
@@ -102,6 +103,7 @@ function render(s) {
   $("b-total").textContent = (sm.total ?? 0) + " 个出口"
   $("b-alive").textContent = (sm.alive ?? 0) + " 可用"
   $("b-custom").textContent = (sm.custom ?? 0) + " 自定义"
+  $("b-karing").textContent = (sm.karing ?? 0) + " Karing"
   $("meta").textContent = `监听 ${sm.listen || "-"} · 更新 ${(sm.updatedAt || "-").replace("T", " ").slice(0, 19)} · ${sm.file || ""}`
   if (s.testing) setMsg(`测速中… ${s.progress?.done || 0}/${s.progress?.total || 0}`)
   else if (s.lastTest) setMsg(`上次测速：可用 ${s.lastTest.alive ?? "?"}/${s.lastTest.tested ?? "?"}（${(s.lastTest.at || "").replace("T"," ").slice(0,19)}）`, "ok")
@@ -119,7 +121,7 @@ function render(s) {
 
     const tdName = el("td")
     tdName.appendChild(document.createTextNode(n.name))
-    if (n.custom) { tdName.appendChild(document.createTextNode(" ")); const p = el("span", "pill muted", "自定义"); tdName.appendChild(p) }
+    if (n.source === "karing" || n.custom) { tdName.appendChild(document.createTextNode(" ")); const p = el("span", "pill muted", n.source === "karing" ? "Karing" : "自定义"); tdName.appendChild(p) }
 
     const tdIp = el("td", n.alive === true ? "mono ok" : n.alive === false ? "mono bad" : "mono muted", n.ip || (n.alive === false ? "不通" : "-"))
     const tdLat = el("td", "muted", n.latencyMs ? n.latencyMs + "ms" : "-")
@@ -133,7 +135,7 @@ function render(s) {
   }
   if (!(s.nodes || []).length) {
     const tr = document.createElement("tr")
-    const td = el("td", "muted", "池子是空的：点「重新发现」从 Clash 读，或在上方添加代理。")
+    const td = el("td", "muted", "池子是空的：点「重新发现」从 Clash / Karing 读，或在上方添加代理。")
     td.colSpan = 6
     tr.appendChild(td); tbody.appendChild(tr)
   }
@@ -141,7 +143,7 @@ function render(s) {
 
 $("sync").onclick = async () => {
   $("sync").disabled = true
-  try { const r = await api("/api/sync", {}); setMsg(r.ok ? `发现 ${r.synced} 个出口（自定义 ${r.custom}）` : "失败：" + (r.message || ""), r.ok ? "ok" : "bad"); refresh() }
+  try { const r = await api("/api/sync", {}); setMsg(r.ok ? `发现 ${r.synced} 个出口（Clash ${r.clash ?? 0} / Karing ${r.karing ?? 0} / 自定义 ${r.custom ?? 0}）` : "失败：" + (r.message || ""), r.ok ? "ok" : "bad"); refresh() }
   finally { $("sync").disabled = false }
 }
 $("test").onclick = async () => {

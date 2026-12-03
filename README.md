@@ -1,7 +1,7 @@
 # 代理池（magpie 插件）
 
-把 Clash 的节点变成一个可轮换的**出口 IP 池**，给 magpie 的模型插件用。
-**无内核、无下载、无第三方依赖**——只借用你现有的 Clash Verge listener。
+把 Clash / Karing 的节点变成一个可轮换的**出口 IP 池**，给 magpie 的模型插件用。
+**无内核、无下载、无第三方依赖**——只借用你现有的 Clash Verge listener，或 Karing 自带的「Socks/Http 代理集群」。
 
 ## 装好即用，不需要命令行
 
@@ -18,12 +18,12 @@ magpie plugin add github:FHKKMD637/magpie-proxy-pool
 
 | 操作 | 作用 |
 |---|---|
-| 重新发现 | 从 `Merge.yaml` 读 `listener.users`（Clash 改完节点后点） |
+| 重新发现 | 从 `Merge.yaml` 读 `listener.users`，并读取 Karing 代理集群的节点端口（任一改完节点后点） |
 | 全部测速 | 每个出口访问 `api.ipify.org`，记录真实出口 IP / 延迟 / 可用 |
 | 添加 | 加一个自定义 `http(s)://` / `socks5://` 代理 |
 | 每行 | 勾选启停、删除 |
 
-ss/vmess 节点不支持直接添加（需要 Clash 落地）：改 Clash 的 `Merge.yaml` listener users，Reload 后点「重新发现」。
+ss/vmess 等节点不支持直接添加：Clash 用户改 `Merge.yaml` listener users 后 Reload；Karing 用户开启下面的代理集群即可自动发现。
 
 ## 它复用的是什么
 
@@ -48,6 +48,33 @@ http://香港13家宽:set-your-secret@127.0.0.1:7892   →  一个独立出口 I
 
 「代理池」把这些汇总、测速、增删启停，产出 `~/.config/magpie/proxy-pool.json` 给模型插件按请求轮换。
 
+## 兼容 Karing（代理集群）
+
+Karing 基于 sing-box，PC 端自带一个「Socks/Http 代理集群」功能：开启后它会为**每个节点**生成一个独立的本地 mixed 端口，并把清单挂在集群服务上。代理池直接读这份清单，因此不需要 Clash Verge，也不需要额外内核。
+
+在 Karing 里：
+
+1. **设置 → 网络共享 → 开启「Socks/Http 代理集群」**（默认集群端口 3050，只监听 127.0.0.1）。
+2. 返回首页，让 Karing 重载配置（切换节点或重连后它也会自动刷新集群端口）。
+3. 在 magpie 的「插件 → 代理池」点「重新发现」。
+
+代理池会读取 `karing_setting.json` 里的 `proxy.cluster_host / cluster_port / cluster_secret`，请求：
+
+```
+http://127.0.0.1:3050/get_proxies
+→ [{ "name": "美国-HY2-29", "type": "hysteria2", "latency": "184", "port": 53873 }, ...]
+```
+
+每个节点在池里对应 `http://127.0.0.1:<port>`，和手动添加的 http/socks 代理完全一样参与测速和轮换。注意：
+
+- Karing 必须在运行且已连接；关闭 Karing 或关闭代理集群后，这些出口会测速失败。
+- 集群端口每次 Karing 重载后可能变化，**节点有增减或重启过 Karing 后，点一次「重新发现」**。
+- 集群是 Karing 自己把节点暴露到本机回环地址，不会把节点密码写进 `proxy-pool.json`。
+- 如果 Karing 设置了「代理集群认证 Secret」，而插件宿主读不到 Karing 的配置目录，可写 `~/.config/magpie/karing.json` 覆盖：
+
+  ```json
+  { "cluster_host": "127.0.0.1", "cluster_port": 3050, "cluster_secret": "你的-secret" }
+  ```
 ## 数据
 
 `~/.config/magpie/proxy-pool.json`（权限 0600，含代理密码）：
